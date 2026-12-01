@@ -665,7 +665,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-body);-webkit
     <div id="gex-reps-fields">
       <div class="s-row-2">
         <div class="s-row"><div class="s-lbl" data-i="field.reps"></div><input class="s-inp" id="gex-reps" type="text" placeholder="8-12"></div>
-        <div class="s-row"><div class="s-lbl" data-i="field.sets"></div><input class="s-inp" id="gex-sets" type="number" inputmode="numeric" min="1" max="20" placeholder="3"></div>
+        <div class="s-row"><div class="s-lbl" data-i="field.sets"></div><input class="s-inp" id="gex-sets" type="number" inputmode="numeric" min="1" placeholder="3"></div>
       </div>
       <div class="s-row-2">
         <div class="s-row"><div class="s-lbl" data-i="field.seatheight"></div><input class="s-inp" id="gex-sitz" type="text"></div>
@@ -1271,6 +1271,15 @@ function migrateStale(st){
   return touched>0;
 }
 
+// The most sets one exercise can have, in every place that takes a count: both
+// editors, "Adjust for today" and the repair below. One constant, because a
+// path left on its own number is exactly the disagreement B-36, B-41 and B-42
+// fixed. It sits up here rather than beside parseSetCount on purpose: it is a
+// const, and normaliseSetCounts (run at load, a few lines down) and
+// ADJUST_FIELDS read it while the script is still executing, so declared any
+// later it would be in its temporal dead zone and the app would not start.
+const MAX_SETS=20;
+
 // Set counts saved before parseSetCount existed, or brought in by an import,
 // can be out of range: a plan exercise at -2 opens with no set rows to tick.
 // The editors only fix a count when it is next edited and saved, so this
@@ -1282,7 +1291,7 @@ function migrateStale(st){
 // it is the owner's call, not a migration's.
 //
 // An override follows saveAdjust, not the editors: below 1 means "no change",
-// so it is dropped and the plan's count applies again; above 20 is capped.
+// so it is dropped and the plan's count applies again; above MAX_SETS is capped.
 // Called with the live state (load and applyImport both pass it), because
 // clampSets reconciles ticked sets through the global helpers.
 function normaliseSetCounts(st){
@@ -1299,8 +1308,8 @@ function normaliseSetCounts(st){
     Object.keys(prog.overrides).forEach(exId=>{
       const o=prog.overrides[exId]; if(!o||o.sets===undefined) return;
       const n=parseInt(o.sets,10);
-      if(isFinite(n)&&n>=1&&n<=20&&n===o.sets) return;
-      if(!isFinite(n)||n<1) delete o.sets; else o.sets=Math.min(20,n);
+      if(isFinite(n)&&n>=1&&n<=MAX_SETS&&n===o.sets) return;
+      if(!isFinite(n)||n<1) delete o.sets; else o.sets=Math.min(MAX_SETS,n);
       if(!Object.keys(o).length) delete prog.overrides[exId];
       touched++;
     });
@@ -1361,6 +1370,11 @@ function saveState(){
     return false;
   }
 }
+
+// #gex-sets is static HTML, which cannot read a JS constant, so its max is
+// set here once; the markup deliberately carries none, so there is no second
+// 20 to fall out of step. The script runs after the markup, so it exists.
+document.getElementById('gex-sets').max=MAX_SETS;
 
 let state = loadState();
 // Both run: migrateMuscles leaves schema at 2, migrateDurations takes it to 3.
@@ -1961,7 +1975,7 @@ const ADJUST_FIELDS = {
   reps: [
     {key:'kg',   label:'field.weight', hint:'kg',            type:'text'},
     {key:'reps', label:'field.reps',   hint:'reps.abbr',     type:'text'},
-    {key:'sets', label:'field.sets',   hint:'field.sets',    type:'number', min:1, max:20}
+    {key:'sets', label:'field.sets',   hint:'field.sets',    type:'number', min:1, max:MAX_SETS}
   ],
   time: [
     {key:'durationSecs', label:'field.duration', hint:'unit.min', type:'duration'}
@@ -2006,10 +2020,10 @@ function saveAdjust(){
     if(f.key==='sets'){
       const n=parseInt(val,10);
       if(!isFinite(n)||n<1) return;       // a plan with zero sets makes no sense
-      // Capped at 20 like both editors (parseSetCount). Unlike them, below 1
+      // Capped at MAX_SETS like both editors (parseSetCount). Unlike them, below 1
       // and empty are ignored rather than read as 3: an empty field here means
       // "no change for today", not "the default".
-      val=Math.min(20,n);
+      val=Math.min(MAX_SETS,n);
     }
     // Only record what actually differs, so "adjusted" means adjusted.
     if(String(val)!==String(base[f.key]===undefined?'':base[f.key])) patch[f.key]=val;
@@ -2969,12 +2983,12 @@ function openEditGex(id){
   openModal('modalAddGex');
 }
 
-// The sets fields say min 1 / max 20, but a number input accepts any typed
+// The sets fields say min 1 / max MAX_SETS, but a number input accepts any typed
 // value. A negative count was stored as is and left the exercise with no set
 // rows to tick; empty and 0 keep their old meaning of "the default, 3".
 function parseSetCount(v){
   const n=parseInt(v,10);
-  return n?Math.min(20,Math.max(1,n)):3;
+  return n?Math.min(MAX_SETS,Math.max(1,n)):3;
 }
 
 function saveGex(){
@@ -3054,7 +3068,7 @@ function openCustomizeExModal(data,btnLabel,isNew){
     <div id="mce-reps-fields" style="${curType==='time'?'display:none':''}">
       <div class="s-row-2">
         <div class="s-row"><div class="s-lbl">${t('field.reps')}</div><input class="s-inp" id="mce-reps" value="${escAttr(data.reps||'')}"></div>
-        <div class="s-row"><div class="s-lbl">${t('field.sets')}</div><input class="s-inp" id="mce-sets" type="number" inputmode="numeric" min="1" max="20" value="${escAttr(data.sets||3)}"></div>
+        <div class="s-row"><div class="s-lbl">${t('field.sets')}</div><input class="s-inp" id="mce-sets" type="number" inputmode="numeric" min="1" max="${MAX_SETS}" value="${escAttr(data.sets||3)}"></div>
       </div>
       <div class="s-row-2">
         <div class="s-row"><div class="s-lbl">${t('field.seatheight')}</div><input class="s-inp" id="mce-sitz" value="${escAttr(data.sithoehe||'')}"></div>
