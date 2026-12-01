@@ -211,16 +211,20 @@ setTimeout(()=>{
 </script>"""
 
 
-def drive(state, body, timeout=90, tz=None):
+def drive(state, body, timeout=90, tz=None, html=None):
     """Run assertions inside the real app and return them.
 
     tz sets the browser's time zone through TZ, for checks whose answer
-    depends on the local date rather than the UTC one.
+    depends on the local date rather than the UTC one. html, when given,
+    is served in place of index.html -- a variant of the real source.
     """
     chrome = browser()
     with tempfile.TemporaryDirectory() as d:
         work = Path(d)
-        shutil.copy(INDEX, work / "index.html")
+        if html is None:
+            shutil.copy(INDEX, work / "index.html")
+        else:
+            (work / "index.html").write_text(html)
         # A literal </script> anywhere in the state -- an exercise note, say --
         # would close the inline script tag that embeds it and break the whole
         # driver silently. Escaping the slash keeps the JSON identical to the
@@ -802,6 +806,60 @@ def test_a_typed_set_count_stays_in_range():
       ok('and so was the plan', kept.plans[0].exercises.find(e=>e.id==='x1').sets, 1);
     """
     report(drive(DEMO, body), "set count range")
+
+
+def test_the_set_cap_is_one_constant():
+    print("\nthe 20-set cap is one constant")
+    # B-49: the cap was spelled out in seven places, and a path left on its
+    # own number is the disagreement B-36, B-41 and B-42 fixed.
+    src = source()
+    js = app_script()
+    stray = sorted(set(re.findall(
+        r"Math\.min\(\s*20\b|<=\s*20\b|\bmax\s*:\s*20\b|max=[\"']20[\"']", src)))
+    check("no set cap is spelled as a literal 20", stray, [])
+    decl = js.find("const MAX_SETS=")
+    check("MAX_SETS is declared", decl >= 0, True)
+    # A const read before its declaration throws at load (temporal dead zone).
+    # Both of these run while the script is still executing.
+    for use in ("const ADJUST_FIELDS", "normaliseSetCounts(state)", ".max=MAX_SETS"):
+        check(f"MAX_SETS is declared before {use}", 0 <= decl < js.find(use), True)
+
+    if not browser():
+        skip("set cap fields", "no chromium found")
+        return
+    body = """
+      w.playBeep=()=>{}; w.vibrate=()=>{}; w.confirm=()=>true; w.alert=()=>{};
+      const S=()=>w.eval('state'), M=String(w.eval('MAX_SETS'));
+      ok('cap %(n)s: MAX_SETS', M, '%(n)s');
+      ok('cap %(n)s: stored override of 99 was repaired at load to the cap', S().progress.p2.overrides.y1.sets, M);
+      w.openAddGex();
+      ok('cap %(n)s: library editor max', d.getElementById('gex-sets').max, M);
+      d.getElementById('gex-name').value='Lib'; d.getElementById('gex-sets').value='99'; w.saveGex();
+      ok('cap %(n)s: library editor saves 99 as the cap', S().globalExercises.find(g=>g.name==='Lib').sets, M);
+      // Adjust first, while the plan says 3: an adjustment equal to the
+      // plan's own count is recorded as no change at all.
+      w.startWithPlan('p1'); w.openDetail('x1'); w.openAdjust();
+      ok('cap %(n)s: adjust max', d.getElementById('adj-sets').max, M);
+      d.getElementById('adj-sets').value='99'; w.saveAdjust();
+      ok('cap %(n)s: adjust holds 99 as the cap', S().progress.p1.overrides.x1.sets, M);
+      w.openPlanDetail('p1'); w.showPlanTab('exercises'); w.openEditPlanEx('x1');
+      ok('cap %(n)s: plan editor max', d.getElementById('mce-sets').max, M);
+      d.getElementById('mce-sets').value='99'; w.savePlanEx();
+      ok('cap %(n)s: plan editor saves 99 as the cap', S().plans[0].exercises.find(e=>e.id==='x1').sets, M);
+    """
+    state = json.loads(json.dumps(DEMO))
+    state["plans"].append({"id": "p2", "name": "Other", "phases": [{"id": "ph2", "name": "S", "colorIdx": 0}],
+                           "exercises": [{"id": "y1", "phaseId": "ph2", "icon": "1", "name": "Squat",
+                                          "muscle": "legs", "type": "reps", "sets": 3, "reps": "5",
+                                          "sithoehe": "", "kg": "80", "pauseSecs": None,
+                                          "durationSecs": 300, "note": ""}]})
+    state["progress"] = {"p2": {"completedSets": {}, "doneExercises": [], "overrides": {"y1": {"sets": 99}}}}
+    report(drive(state, body % {"n": 20}), "set cap 20")
+    # The point of the constant: change it in one place and every path
+    # follows. Serve the real source with only the declaration edited.
+    src12 = src.replace("const MAX_SETS=20;", "const MAX_SETS=12;")
+    check("the variant source differs only in the cap", src12.count("const MAX_SETS=12;"), 1)
+    report(drive(state, body % {"n": 12}, html=src12), "set cap 12")
 
 
 def test_stored_set_counts_are_brought_into_range():
