@@ -3341,10 +3341,24 @@ function importData(event){
   const file=event.target.files[0]; if(!file) return;
   const reader=new FileReader();
   reader.onload=e=>{
-    try{
-      if(!applyImport(JSON.parse(e.target.result))) return;
-      saveState(); location.reload();
-    } catch(err){ alert(t('import.error')); }
+    let applied;
+    try{ applied=applyImport(JSON.parse(e.target.result)); }
+    catch(err){ alert(t('import.error')); return; }
+    if(!applied) return;
+    // A reload starts the app from tp4_state. When the save failed (storage
+    // full), that is the copy from before the import, so reloading threw the
+    // imported file away straight after the alert. Stay in memory instead and
+    // redraw what applyImport changed, so the import is on screen and Export,
+    // which builds its file from memory, saves it. The redraw does what the
+    // init block does after a reload, but stays on Settings, where Export is.
+    // saveState() alerts once per session; an import is a fresh change the
+    // user is waiting on, so it is told about even if an earlier save was.
+    const warnedBefore=saveFailWarned;
+    if(saveState()){ location.reload(); return; }
+    if(warnedBefore) alert(t('storage.full'));
+    applyTranslations();
+    workoutMode='home';
+    showSettingsTab('general');
   };
   reader.readAsText(file);
   event.target.value='';

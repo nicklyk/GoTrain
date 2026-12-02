@@ -2469,6 +2469,104 @@ def test_a_full_storage_is_reported_not_swallowed():
         report(drive(state, "const WANT=%s;" % json.dumps(want) + body), f"full storage ({lang})")
 
 
+def test_an_import_into_a_full_storage_stays_on_screen():
+    print("\nimport while storage is full (browser)")
+    if not browser():
+        skip("import into full storage", "no chromium found")
+        return
+    # importData saved and then reloaded. When the save failed, the reload
+    # started the app from the stored copy from before the import, so the file
+    # was dropped straight after the "storage is full" alert (B-58). Now the
+    # import stays live in memory, on screen and in Export; with room to spare
+    # it still saves and reloads as before. location.reload cannot be stubbed
+    # (it is unforgeable), so a marker on the app's window tells whether the
+    # frame was reloaded: a reload replaces the window and loses it.
+    entry = {"id": "hf1", "ts": "2026-11-30T10:00:00Z", "plan": "From the file",
+             "exercises": [], "doneExercises": 1, "totalExercises": 2, "totalSets": 3}
+    have = json.loads(json.dumps(DEMO))
+    have["history"] = [{"id": "h0", "ts": "2026-11-20T10:00:00Z", "plan": "Plan",
+                        "exercises": [], "doneExercises": 1, "totalExercises": 2,
+                        "totalSets": 2}]
+    bigger = json.loads(json.dumps(have))
+    bigger["history"].insert(0, entry)
+    bigger["plans"][0]["name"] = "Imported plan"
+    bigger["lang"] = "de"
+    second = json.loads(json.dumps(bigger))
+    second["history"].insert(0, dict(entry, id="hf2", ts="2026-12-01T10:00:00Z"))
+    body = """
+      const BIGGER=%s, SECOND=%s;
+      const S=()=>w.eval('state');
+      const alerts=[]; w.alert=m=>{ alerts.push(String(m)); };
+      w.confirm=()=>true;
+      w.FileReader=function(){ this.readAsText=s=>this.onload({target:{result:s}}); };
+      let exported=null;
+      const RealBlob=w.Blob;
+      w.Blob=function(parts,o){ exported=parts.join(''); return new RealBlob(parts,o); };
+      w.HTMLAnchorElement.prototype.click=function(){};
+      w.showScreen('settings'); w.showSettingsTab('general');
+      w.__noReload=1;
+      const before=w.localStorage.getItem('tp4_state');
+
+      let n=0;
+      for(let size=1<<20; size>=1; size>>=1){
+        const chunk='x'.repeat(size);
+        for(;;){ try{ w.localStorage.setItem('filler'+n, chunk); n++; }catch(e){ break; } }
+      }
+
+      w.importData({target:{files:[JSON.stringify(BIGGER)], value:''}});
+      ok('a full storage alerts once', alerts.length, 1);
+      ok('it is the storage-full alert, in the file\\'s language', alerts[0].slice(0,21), 'Der Speicher ist voll');
+      ok('the stored copy is left as it was', w.localStorage.getItem('tp4_state')===before, true);
+      ok('the import is in memory', S().history.map(h=>h.id).join(','), 'hf1,h0');
+      ok('its plans are in memory', S().plans[0].name, 'Imported plan');
+      ok('the screen stays on Settings, where Export is', d.getElementById('screen-settings').classList.contains('active'), true);
+      ok('on the General tab', d.getElementById('stab-general').classList.contains('active'), true);
+      ok('the language follows the file', d.querySelector('[data-i="nav.settings"]').textContent, 'Einstellungen');
+      ok('the language select follows the file', d.getElementById('gs-lang').value, 'de');
+
+      w.showScreen('history');
+      const cards=[...d.querySelectorAll('#history-content .h-card .hc-plan')].map(e=>e.textContent);
+      ok('History shows the imported entries', cards.join(','), 'From the file,Plan');
+      w.showScreen('workout');
+      ok('the Workout home shows the imported plan', d.getElementById('screen-workout').textContent.includes('Imported plan'), true);
+
+      w.exportData();
+      const ex=exported?JSON.parse(exported):{history:[]};
+      ok('Export holds the imported entries', ex.history.map(h=>h.id).join(','), 'hf1,h0');
+
+      // A second import in the same session: saveState has already alerted
+      // once, and would stay quiet, but this is a new change that is not kept.
+      w.showScreen('settings'); w.showSettingsTab('general');
+      w.importData({target:{files:[JSON.stringify(SECOND)], value:''}});
+      ok('a second import into a full storage is reported too', alerts.length, 2);
+      ok('and is in memory', S().history.length, 3);
+
+      for(let i=0;i<n;i++) w.localStorage.removeItem('filler'+i);
+      setTimeout(()=>{
+        try{
+          ok('a failed save does not reload the app', f.contentWindow.__noReload, 1);
+          // With room again, an import saves and reloads, as before.
+          f.contentWindow.FileReader=w.FileReader;
+          f.contentWindow.alert=w.alert;
+          f.contentWindow.importData({target:{files:[JSON.stringify(SECOND)], value:''}});
+          ok('with room, the import is stored', JSON.parse(f.contentWindow.localStorage.getItem('tp4_state')).history.length, 3);
+        }catch(e){ out.push('FAIL|room check threw|'+e.message+'|-'); }
+        setTimeout(()=>{
+          try{
+            ok('with room, the app reloads', f.contentWindow.__noReload, undefined);
+            ok('and comes up with the import', f.contentWindow.eval('state').history.length, 3);
+            ok('with room, no further alert', alerts.length, 2);
+          }catch(e){ out.push('FAIL|reload check threw|'+e.message+'|-'); }
+          document.title=out.join('~');
+        }, 2500);
+      }, 500);
+    """ % (json.dumps(bigger), json.dumps(second))
+    results = drive(have, body)
+    report(results, "import into full storage")
+    check("import into full storage: the reload was checked",
+          any("with room, the app reloads" in r for r in results), True)
+
+
 def test_a_full_storage_at_launch_still_opens_the_app():
     print("\nfull storage at launch (browser)")
     if not browser():
