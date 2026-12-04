@@ -963,6 +963,36 @@ def test_a_personal_best_is_marked():
     run("60", [], "a first-ever session is not", False)
 
 
+def test_a_personal_best_needs_plain_numbers():
+    print("\npersonal best only from plain-number weights (browser)")
+    if not browser():
+        skip("personal best from plain numbers", "no chromium found")
+        return
+    # The weight field is free text. The live badge used parseFloat, which reads
+    # "60-70" as 60 and "2x30" as 2, so it awarded bests that History's star
+    # (kgNumber) did not. Both must now agree, and agree on these answers.
+    def run(before, now, expect):
+        label = f'"{before}" then "{now}"'
+        st = _with_history([_session("s1", "2026-09-05T18:00:00Z", before)])
+        st["plans"][0]["exercises"][0]["kg"] = now
+        today = _session("s2", "2026-09-12T18:00:00Z", now)
+        body = """
+          w.startWithPlan('p1'); w.openDetail('x1');
+          ok('%(l)s: live badge', d.getElementById('d-last').textContent.indexOf('\u2605') >= 0, %(e)s);
+          const h=w.eval('state').history; h.unshift(%(t)s);
+          let note; try{ note=w.historyRowNote(0,h[0].exercises[0]).best; }catch(e){ note='threw: '+e.message; }
+          h.shift();
+          ok('%(l)s: History star', note, %(e)s);
+        """ % {"l": label, "e": "true" if expect else "false", "t": json.dumps(today)}
+        report(drive(st, body), label)
+
+    run("60-70", "65", False)
+    run("2x30", "40", False)
+    run("60", "60-70", False)
+    run("60", "62,5", True)
+    run("60", "65", True)
+
+
 def test_a_skipped_exercise_is_not_last_time():
     print("\nlast time skips undone rows (browser)")
     if not browser():

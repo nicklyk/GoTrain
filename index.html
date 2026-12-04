@@ -2069,18 +2069,21 @@ function lastSessionFor(ex){
 }
 
 // Was this the heaviest that exercise has ever been? Weight only: reps and
-// durations are not comparable once the set count differs.
+// durations are not comparable once the set count differs. The weight field is
+// free text, so both sides go through kgNumber, as History's star does:
+// parseFloat would read "60-70" as 60 and "2x30" as 2, and award a best that
+// History then does not show. A weight that is not a plain number is skipped.
 function isPersonalBest(ex){
-  const now=parseFloat(String(ex&&ex.kg||'').replace(',','.'));
-  if(!isFinite(now)||now<=0) return false;
+  const now=kgNumber(ex&&ex.kg);
+  if(now==null||now<=0) return false;
   const name=String(ex.name||'').trim().toLowerCase();
   let seen=false, best=0;
   (state.history||[]).forEach(entry=>(entry.exercises||[]).forEach(row=>{
     if(!rowWasDone(row)) return;
     const sameName=String(row.name||'').trim().toLowerCase();
     if(row.id!==ex.id&&!(name&&sameName===name)) return;
-    const v=parseFloat(String(row.kg||'').replace(',','.'));
-    if(isFinite(v)&&v>0){ seen=true; best=Math.max(best,v); }
+    const v=kgNumber(row.kg);
+    if(v!=null&&v>0){ seen=true; best=Math.max(best,v); }
   }));
   return seen&&now>best;
 }
