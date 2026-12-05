@@ -2034,10 +2034,10 @@ def test_one_history_entry_can_be_deleted():
       const shown=()=>d.getElementById('hd-exercises').textContent;
       w.showScreen('history');
       card(2).click();
-      ok('an entry with no id opens', shown().indexOf('50kg') >= 0, true);
+      ok('an entry with no id opens', shown().indexOf('50 kg') >= 0, true);
       w.showScreen('history');
       card(1).click();
-      ok('a shared empty id: the second card opens the second entry', shown().indexOf('55kg') >= 0, true);
+      ok('a shared empty id: the second card opens the second entry', shown().indexOf('55 kg') >= 0, true);
       d.getElementById('hd-delete').click();
       const h=w.eval('state').history;
       ok('a shared empty id: exactly one entry is deleted', h.length, 2);
@@ -2119,9 +2119,60 @@ def test_the_weight_steps_on_the_exercise_screen():
       ok('a decimal comma is kept', w.eval('state').progress.p1.overrides.x1.kg, '63,75');
       w.openDetail('x3');
       ok('a weight that is not a number gets no stepper', d.querySelectorAll('#d-info .kg-step').length, 0);
-      ok('and is shown as written', d.querySelector('#d-info .es-kg-val').textContent, 'BW kg');
+      ok('and is shown as written, without a unit', d.querySelector('#d-info .es-kg-val').textContent, 'BW');
     """
     report(drive(odd, body2), "weight stepper, unusual weights")
+
+
+def test_a_weight_gets_kg_only_when_it_is_a_number():
+    print("\nweight labels (browser)")
+    if not browser():
+        skip("weight labels", "no chromium found")
+        return
+    # The weight field is free text. A plain number is kilograms and is shown
+    # with " kg"; anything else is the user's own label and is shown as typed,
+    # so "BW" is not "BW kg" and "20 kg" is not "20 kg kg".
+    cases = [("BW", "BW", False), ("2x20", "2x20", False), ("20 kg", "20 kg", False),
+             ("60", "60 kg", True), ("62,5", "62,5 kg", True)]
+    st = json.loads(json.dumps(DEMO))
+    base = st["plans"][0]["exercises"][0]
+    st["plans"][0]["exercises"] = [dict(base, id=f"w{i}", name=f"Lift {i}", kg=kg)
+                                   for i, (kg, _, _) in enumerate(cases)]
+    st["history"] = [{"id": "s1", "ts": "2026-09-05T18:00:00Z", "plan": "Plan", "planId": "p1",
+                      "totalExercises": len(cases), "doneExercises": len(cases), "totalSets": 3 * len(cases),
+                      "exercises": [{"id": f"w{i}", "name": f"Lift {i}", "muscle": "chest", "type": "reps",
+                                     "sets": 3, "reps": "8", "kg": kg, "setsCompleted": 3, "done": True}
+                                    for i, (kg, _, _) in enumerate(cases)]}]
+    body = "const C=%s;\n" % json.dumps(cases) + """
+      w.playBeep=()=>{}; w.vibrate=()=>{};
+      w.startWithPlan('p1');
+      C.forEach(([kg,want,num],i)=>{
+        w.openDetail('w'+i);
+        ok('summary of '+kg, d.querySelector('#d-info .es-kg-val').textContent, want);
+        ok('stepper for '+kg+' only if a number', d.querySelectorAll('#d-info .kg-step').length, num?2:0);
+        ok('set row badge of '+kg, d.querySelector('#d-sets .wbadge').textContent, want);
+        ok('last time of '+kg, d.querySelector('#d-last .lt-val').textContent, want);
+        ok('plan line of '+kg, w.metaStr(w.eval('state').plans[0].exercises[i]).split(' \u00b7 ').pop(), want);
+      });
+      // The rest screen's target line, for one of each kind.
+      w.openDetail('w0'); w.completeSet('w0',1); w.tickAll();
+      ok('rest target of BW', d.getElementById('tovTarget').textContent, '8 reps \u00b7 BW');
+      w.clearRestTimer();
+      w.openDetail('w3'); w.completeSet('w3',1); w.tickAll();
+      ok('rest target of 60', d.getElementById('tovTarget').textContent, '8 reps \u00b7 60 kg');
+      w.clearRestTimer();
+
+      w.showScreen('history'); w.openHistoryDetail(0);
+      const metas=[...d.querySelectorAll('#hd-exercises .hd-ex-meta')].map(e=>e.textContent);
+      C.forEach(([kg,want],i)=>{
+        ok('history detail of '+kg, metas[i].indexOf('8 reps \u00b7 '+want)>=0, true);
+      });
+      ok('history detail never writes a bare 60kg', metas.join('|').indexOf('60kg'), -1);
+      ok('history detail never doubles the unit', /kg kg|BW kg|2x20 kg/.test(metas.join('|')), false);
+      ok('stored weights are untouched', JSON.stringify(w.eval('state').history[0].exercises.map(e=>e.kg)),
+         JSON.stringify(C.map(c=>c[0])));
+    """
+    report(drive(st, body), "weight labels")
 
 
 def test_a_finished_session_records_how_long_it_took():

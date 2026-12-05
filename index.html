@@ -1655,7 +1655,7 @@ function openGlobalPausePicker(){
 function metaStr(ex){
   if(ex.type==='time') return fmtDur(exDurSecs(ex))+' '+t('unit.min');
   const p=[]; if(ex.reps) p.push(ex.reps+' '+t('reps.abbr')); p.push(ex.sets+' '+t('field.sets'));
-  if(ex.sithoehe) p.push(t('seatheight.abbr')+' '+ex.sithoehe); if(ex.kg) p.push(ex.kg+' kg');
+  if(ex.sithoehe) p.push(t('seatheight.abbr')+' '+ex.sithoehe); if(ex.kg) p.push(kgLabel(ex.kg));
   return p.join(' · ');
 }
 
@@ -2097,14 +2097,15 @@ function renderSetsLabel(){
 }
 
 // Sets × reps and the weight on one line, rest and seat under it. A weight that
-// is a plain number gets a ±2.5 kg stepper; anything else ("BW", "2x10") is
-// shown as written and changed through Adjust for today as before.
+// is a plain number gets a ±2.5 kg stepper and the unit; anything else ("BW",
+// "2x10", "20 kg") is shown as written, with no unit added, and changed through
+// Adjust for today as before.
 function exSummaryHTML(ex){
   const sub=[t('field.pause')+' '+fmtDur(pauseFor(ex))];
   if(ex.sithoehe) sub.push(escHtml(t('seatheight.abbr')+' '+ex.sithoehe));
   const n=kgNumber(ex.kg);
   const step=d=>n==null?'':`<button class="kg-step" onclick="stepKg(${d})">${d<0?'\u2212':'+'}${fmtKg(KG_STEP,ex.kg)}</button>`;
-  const kg=ex.kg?`<div class="es-kg">${step(-1)}<div class="es-kg-val">${escHtml(ex.kg)}<small> kg</small></div>${step(1)}</div>`:'';
+  const kg=ex.kg?`<div class="es-kg">${step(-1)}<div class="es-kg-val">${escHtml(ex.kg)}${n==null?'':'<small> kg</small>'}</div>${step(1)}</div>`:'';
   return `<div class="ex-sum"><div class="es-row"><div class="es-main">${escHtml(ex.sets)} \u00d7 ${escHtml(ex.reps||'\u2013')}</div>${kg}</div>
     <div class="es-sub">${sub.join(' \u00b7 ')}</div></div>`;
 }
@@ -2115,6 +2116,14 @@ const KG_STEP=2.5;
 function kgNumber(v){
   const s=String(v==null?'':v).trim().replace(',','.');
   return /^\d+(\.\d+)?$/.test(s) ? parseFloat(s) : null;
+}
+// The weight as it is shown: a plain number gets " kg", anything else is the
+// user's own text and keeps it as typed. The field is free text, so "BW" and
+// "2x20" are weights too, and "20 kg" already carries its unit -- appending
+// one made "BW kg" and "20 kg kg". Plain text; callers escape it.
+function kgLabel(kg){
+  const s=String(kg==null?'':kg).trim();
+  return kgNumber(s)==null ? s : s+' kg';
 }
 // Written back the way the weight was typed: 62,5 stays with a comma.
 function fmtKg(n,like){
@@ -2142,7 +2151,7 @@ function renderLastTime(ex){
   if(row.type==='time'){
     if(row.durationSecs!=null) bits.push(fmtDur(row.durationSecs));
   } else {
-    if(row.kg) bits.push(escHtml(row.kg)+' kg');
+    if(row.kg) bits.push(escHtml(kgLabel(row.kg)));
     const sets=row.setsCompleted||row.sets;
     if(sets) bits.push(escHtml(String(sets))+(row.reps?'\u00d7'+escHtml(row.reps):''));
   }
@@ -2211,7 +2220,7 @@ function renderSetRows(ex){
   let h='';
   for(let i=1;i<=ex.sets;i++){
     const iDone=i<=done, isNext=i===done+1, isLocked=i>done+1;
-    const kg=ex.kg?`<span class="wbadge">${escHtml(ex.kg)} kg</span>`:'';
+    const kg=ex.kg?`<span class="wbadge">${escHtml(kgLabel(ex.kg))}</span>`:'';
     h+=`<div class="set-row ${iDone?'done-row':''} ${isLocked?'locked':''}" id="sr-${ex.id}-${i}">
       <div class="sr-left" style="cursor:${isLocked?'default':'pointer'}" title="${iDone?t('set.undo.hint'):''}">
         <div class="sr-num">${i}</div>
@@ -2479,7 +2488,7 @@ function renderRestNext(r){
   const tgt=document.getElementById('tovTarget'); if(!tgt) return;
   const bits=[];
   if(html&&ex.reps) bits.push(ex.reps+' '+t('reps.abbr'));
-  if(html&&ex.kg) bits.push(ex.kg+' kg');
+  if(html&&ex.kg) bits.push(kgLabel(ex.kg));
   const txt=bits.join(' \u00b7 ');
   if(tgt.textContent!==txt) tgt.textContent=txt;
 }
@@ -3615,7 +3624,7 @@ function openHistoryDetail(i){
   const exList=entry.exercises||[];
   document.getElementById('hd-exercises').innerHTML=exList.map((ex,ri)=>{
     const statusIcon=ex.done?'✅':'⬜';
-    const meta=ex.type==='time'?(ex.durationSecs!=null?fmtDur(ex.durationSecs)+' '+t('unit.min'):(ex.durationMin||'?')+' '+t('unit.min')):(ex.setsCompleted||0)+'/'+ex.sets+' '+t('field.sets').toLowerCase()+(ex.reps?' · '+ex.reps+' '+t('reps.abbr'):'')+(ex.kg?' · '+ex.kg+'kg':'');
+    const meta=ex.type==='time'?(ex.durationSecs!=null?fmtDur(ex.durationSecs)+' '+t('unit.min'):(ex.durationMin||'?')+' '+t('unit.min')):(ex.setsCompleted||0)+'/'+ex.sets+' '+t('field.sets').toLowerCase()+(ex.reps?' · '+ex.reps+' '+t('reps.abbr'):'')+(ex.kg?' · '+kgLabel(ex.kg):'');
     return `<div class="hd-ex-row">
       <div class="hd-ex-icon">${escHtml(ex.icon)}</div>
       <div class="hd-ex-info"><div class="hd-ex-name">${escHtml(ex.name)}</div><div class="hd-ex-meta">${escHtml(muscleLabel(ex.muscle))} · ${escHtml(meta)}${notes[ri].html}</div></div>
