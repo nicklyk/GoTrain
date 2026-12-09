@@ -2023,6 +2023,7 @@ function saveAdjust(){
   else delete prog.overrides[exId];
 
   clampSets(exId,before);
+  etForgetUnstarted(exId);
   saveState(); updateProgress();
   closeModal('modalAdjust');
   openDetail(exId);
@@ -2032,6 +2033,7 @@ function resetAdjust(){
   const before=setCountOf(currentExId);
   delete getProg(state.activePlanId).overrides[currentExId];
   clampSets(currentExId,before);
+  etForgetUnstarted(currentExId);
   saveState(); updateProgress();
   closeModal('modalAdjust');
   openDetail(currentExId);
@@ -2505,6 +2507,23 @@ function etToggle(total){
 }
 function etReset(total){
   etSet({total:total,left:total}); saveTimers(); renderExTimer();
+}
+// A countdown record carries its own length, and renderExTimer and etToggle
+// read that rather than the exercise's, so a record made by ↺ (or one held
+// at full length) went on showing and running the old length after the
+// duration was changed. Called when the duration may have changed: a record
+// that has not been run down is dropped, so the screen opens at the new
+// length. One that is running or part-run is the user's time in hand and is
+// kept as it is; so is a finished one, which stays FINISHED until ↺ or
+// "again" as before.
+function etForgetUnstarted(exId){
+  const e=timers.et&&timers.et[exId], ex=getEx(exId);
+  if(!e||!ex||e.endAt||typeof e.left!=='number'||e.left<e.total) return;
+  if(e.total===exDurSecs(ex)) return;
+  delete timers.et[exId];
+  // Back to the {sw:{}} shape a session without a countdown leaves.
+  if(!Object.keys(timers.et).length) delete timers.et;
+  saveTimers();
 }
 // Leaving the detail screen holds the countdown where it is, which is what the
 // interval version did by clearing itself while keeping its remaining value.
@@ -3106,6 +3125,9 @@ function savePlanEx(){
   if(editingPlanExId){ const idx=plan.exercises.findIndex(e=>e.id===editingPlanExId); if(idx>=0) plan.exercises[idx]={...plan.exercises[idx],...data}; }
   else plan.exercises.push({id:uid(),...data});
   if(inSession) clampSets(editingPlanExId,before,editingPlanId);
+  // Countdown records belong to the active plan's exercises; etForgetUnstarted
+  // reads the exercise through getEx, which is the active plan.
+  if(editingPlanExId&&editingPlanId===state.activePlanId) etForgetUnstarted(editingPlanExId);
   saveState(); closeModal('modalCustomizeEx'); renderPlanExercises();
   if(editingPlanId===state.activePlanId) updateProgress();
   renderPlanMeta(plan);
