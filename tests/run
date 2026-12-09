@@ -1964,6 +1964,74 @@ def test_each_timed_exercise_keeps_its_own_countdown():
           any("old timers: the app is up" in r for r in results), True)
 
 
+def test_a_changed_duration_reaches_a_reset_countdown():
+    print("\nadjusting a timed exercise's length after a reset (browser)")
+    if not browser():
+        skip("adjusted countdown length", "no chromium found")
+        return
+    # A countdown record stores its own length. A record left by ↺ used to
+    # keep the old length through "Adjust for today", so the screen showed
+    # 10:00 and ran a 10:00 countdown while the adjust sheet said 12:00.
+    body = """
+      const REAL=Date.now(); let off=0;
+      w.Date.now = () => REAL + off;
+      w.playBeep=()=>{}; w.vibrate=()=>{}; w.showNotification=()=>{};
+      const disp=()=>d.getElementById('et-disp').textContent;
+      const reset=()=>d.querySelector('.et-btn.reset').click();
+      const adjust=secs=>{ w.openAdjust(); w.durFieldSet('adj-durationSecs',secs,false,0); w.saveAdjust(); };
+      const stored=()=>JSON.parse(w.localStorage.getItem('tp4_timers'));
+
+      w.startWithPlan('p1'); w.openDetail('x2');
+      adjust(720);
+      ok('never started: the display follows the adjustment', disp(), '12:00');
+      ok('never started: timers keep their {sw:{}} shape', JSON.stringify(w.eval('timers')), '{"sw":{}}');
+      ok('never started: nothing is written to tp4_timers', stored(), null);
+
+      adjust(600);
+      w.etToggle(600); off=5000; w.tickAll(); w.etToggle(600);
+      reset();
+      ok('after ↺ the countdown is back at 10:00', disp(), '10:00');
+      adjust(720);
+      ok('reset, then adjusted: the screen shows the new length', disp(), '12:00');
+      ok('reset, then adjusted: START reads START', d.getElementById('et-btn').textContent.includes('START'), true);
+      ok('reset, then adjusted: the stale record is gone', JSON.stringify(stored()), '{"sw":{}}');
+      d.getElementById('et-btn').click(); off=65000; w.tickAll();
+      ok('reset, then adjusted: START runs the new length', disp(), '11:00');
+
+      d.getElementById('et-btn').click();    // hold at 11:00
+      reset();
+      ok('↺ picks up the adjusted length', disp(), '12:00');
+      w.openAdjust(); w.resetAdjust();
+      ok('resetting the adjustment brings back the plan length', disp(), '8:00');
+
+      // A part-run countdown is the user's time in hand and is kept.
+      w.etToggle(480); off=165000; w.tickAll(); w.etToggle(480);
+      ok('held at 6:20', disp(), '6:20');
+      adjust(720);
+      ok('a part-run countdown keeps its time through an adjustment', disp(), '6:20');
+      w.etToggle(720); off=175000; w.tickAll();
+      ok('and runs on from there', disp(), '6:10');
+      adjust(600);
+      ok('a running countdown is not touched either', !!w.eval('timers.et.x2.endAt'), true);
+
+      // A finished countdown stays FINISHED, as before.
+      off=1000000; w.tickAll();
+      ok('the countdown finishes', disp(), 'DONE!');
+      adjust(540);
+      ok('a finished countdown stays finished through an adjustment', disp(), 'DONE!');
+
+      // The plan editor, mid-workout, is the same case.
+      w.openAdjust(); w.resetAdjust(); reset();
+      ok('↺ after the finish sets the plan length', disp(), '8:00');
+      w.openPlanDetail('p1'); w.openEditPlanEx('x2');
+      w.durFieldSet('mce-dur',300,false,0); w.savePlanEx();
+      w.openDetail('x2');
+      ok('a plan edit mid-workout reaches a reset countdown', disp(), '5:00');
+      ok('the plan edit took effect', w.getEx('x2').durationSecs, 300);
+    """
+    report(drive(DEMO, body), "adjusted countdown length")
+
+
 def test_one_history_entry_can_be_deleted():
     print("\ndeleting one history entry (browser)")
     if not browser():
