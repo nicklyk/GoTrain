@@ -2069,6 +2069,70 @@ def test_one_history_entry_can_be_deleted():
     report(drive(wrong, body3), "delete history entry feeds last time")
 
 
+def test_a_history_entry_without_a_plan_name_opens():
+    print("\na history entry without a plan name (browser)")
+    if not browser():
+        skip("nameless history entry", "no chromium found")
+        return
+    # Only a hand-edited file or another tool's export carries one, and
+    # importLooksSound lets it in on purpose. Its heading used to throw on
+    # entry.plan.toUpperCase(), so the detail screen never opened and its
+    # Delete button, the only way to remove one entry, could not be reached.
+    named = _session("s2", "2026-09-12T18:00:00Z", "60")
+    nameless = _session("s1", "2026-09-05T18:00:00Z", "55")
+    del nameless["plan"]
+    body = """
+      const realConfirm=w.confirm;
+      w.confirm=()=>true;
+      const S=()=>w.eval('state');
+      const card=n=>d.querySelectorAll('#history-content .h-card')[n];
+      const title=()=>d.getElementById('hd-title').textContent;
+      w.applyImport(%(file)s); w.eval('saveState()');
+      ok('the import keeps the nameless entry', S().history.length, 2);
+      ok('and it is stored', 'plan' in JSON.parse(w.localStorage.getItem('tp4_state')).history[1], false);
+      w.showScreen('history');
+      ok('its row shows the placeholder', card(1).querySelector('.hc-plan').textContent, 'Untitled workout');
+      ok('a named row is unchanged', card(0).querySelector('.hc-plan').textContent, 'Plan');
+      let err=''; try{ w.openHistoryDetail(1); }catch(e){ err=e.message; }
+      ok('opening it throws nothing', err, '');
+      ok('its detail screen opens',
+         d.getElementById('screen-history-detail').classList.contains('active'), true);
+      ok('its heading shows the placeholder', title(), 'UNTITLED WORKOUT');
+      ok('its exercises are listed', d.getElementById('hd-exercises').textContent.indexOf('55kg') >= 0, true);
+      w.openHistoryDetail(0);
+      ok('a named heading is unchanged', title(), 'PLAN');
+      w.changeLang('de'); w.showScreen('history');
+      ok('the placeholder is translated', card(1).querySelector('.hc-plan').textContent, 'Unbenanntes Training');
+      w.changeLang('en');
+      w.openHistoryDetail(1); d.getElementById('hd-delete').click();
+      ok('Delete reaches it', S().history.map(e=>e.id).join(','), 's2');
+      ok('and it is gone from storage',
+         JSON.parse(w.localStorage.getItem('tp4_state')).history.map(e=>e.id).join(','), 's2');
+      w.confirm=realConfirm;
+    """
+    report(drive(_with_history([]), body % {"file": json.dumps(_with_history([named, nameless]))}),
+           "nameless history entry")
+
+    # A name that is not a string: shown as text, not thrown on; a blank one
+    # gets the placeholder rather than an empty card.
+    odd = [dict(_session("n", "2026-09-19T18:00:00Z", "60"), plan=42),
+           dict(_session("z", "2026-09-12T18:00:00Z", "60"), plan=None),
+           dict(_session("b", "2026-09-05T18:00:00Z", "60"), plan="  ")]
+    body2 = """
+      const card=n=>d.querySelectorAll('#history-content .h-card')[n].querySelector('.hc-plan').textContent;
+      const open=i=>{ try{ w.openHistoryDetail(i); return d.getElementById('hd-title').textContent; }
+                      catch(e){ return 'threw: '+e.message; } };
+      w.showScreen('history');
+      ok('a number is shown as the name', card(0), '42');
+      ok('null gets the placeholder', card(1), 'Untitled workout');
+      ok('a blank name gets the placeholder', card(2), 'Untitled workout');
+      ok('a number heading opens', open(0), '42');
+      ok('a null heading opens', open(1), 'UNTITLED WORKOUT');
+      ok('a blank heading opens', open(2), 'UNTITLED WORKOUT');
+    """
+    report(drive(_with_history(odd), body2), "odd history plan names")
+
+
 def test_the_weight_steps_on_the_exercise_screen():
     print("\nweight stepper and rest target (browser)")
     if not browser():

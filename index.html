@@ -914,6 +914,7 @@ const T = {
     'workouts.one':'1 Training','workouts.many':'{n} Trainings',
     'history.week.this':'Diese Woche','history.week.last':'Letzte Woche','history.week.of':'Woche ab {d}','history.earlier':'Früher',
     'history.duration':'Dauer','history.bests':'Neue Bestwerte',
+    'history.untitled':'Unbenanntes Training',
     'sw.show':'Stoppuhr',
     'confirm.history-delete':'Dieses Training aus dem Verlauf löschen? Das lässt sich nicht rückgängig machen.',
     'workout.active.banner.title':'TRAINING LÄUFT',
@@ -1016,6 +1017,7 @@ const T = {
     'workouts.one':'1 workout','workouts.many':'{n} workouts',
     'history.week.this':'This week','history.week.last':'Last week','history.week.of':'Week of {d}','history.earlier':'Earlier',
     'history.duration':'Duration','history.bests':'New bests',
+    'history.untitled':'Untitled workout',
     'sw.show':'Stopwatch',
     'confirm.history-delete':'Delete this workout from your history? This cannot be undone.',
     'workout.active.banner.title':'WORKOUT IN PROGRESS',
@@ -3584,12 +3586,23 @@ function renderHistory(){
     const day=d?d.toLocaleDateString(historyLocale(),{weekday:'short',day:'numeric',month:'short'}):entryDate(entry);
     const sub=[day,entryTime(entry)].concat(mins!=null?[fmtMinutes(mins)]:[]).filter(Boolean);
     h+=`<div class="h-card" onclick="openHistoryDetail(${i})">
-      <div class="hc-main"><div class="hc-plan">${escHtml(entry.plan)}</div><div class="hc-sub">${escHtml(sub.join(' · '))}</div></div>
+      <div class="hc-main"><div class="hc-plan">${escHtml(historyPlanName(entry))}</div><div class="hc-sub">${escHtml(sub.join(' · '))}</div></div>
       <div class="hc-stat">${escHtml(entry.doneExercises||0)}/${escHtml(entry.totalExercises||0)}<div class="hc-sets">${escHtml(entry.totalSets||0)} ${t('history.sets')}</div></div>
       <div class="ex-arrow">›</div>
     </div>`;
   });
   cont.innerHTML=h;
+}
+
+// The plan name a History entry is shown under. The phone always writes one,
+// but a hand-edited file or another tool's export can carry an entry with no
+// name, or a number or null in its place; importLooksSound lets those through
+// on purpose (refusing a whole backup over a missing label loses more than it
+// protects), so the screens must cope: entry.plan.toUpperCase() threw on one
+// and left the entry impossible to open, and so impossible to delete.
+function historyPlanName(entry){
+  const name=entry.plan==null?'':String(entry.plan);
+  return name.trim()?name:t('history.untitled');
 }
 
 // Opened by position, not by id: imported entries may share an empty id or
@@ -3598,7 +3611,7 @@ let openHistoryEntry=null;
 function openHistoryDetail(i){
   const entry=state.history[i]; if(!entry) return;
   openHistoryEntry=entry;
-  document.getElementById('hd-title').textContent=entry.plan.toUpperCase();
+  document.getElementById('hd-title').textContent=historyPlanName(entry).toUpperCase();
   document.getElementById('hd-sub').textContent=entryDate(entry)+' · '+entryTime(entry);
   // Info boxes
   const pct=entry.totalExercises?Math.round((entry.doneExercises||0)/entry.totalExercises*100):0;
