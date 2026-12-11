@@ -2069,6 +2069,58 @@ def test_one_history_entry_can_be_deleted():
     report(drive(wrong, body3), "delete history entry feeds last time")
 
 
+def test_a_history_entry_with_an_empty_row_opens():
+    print("\nhistory entry with an empty exercise row (browser)")
+    if not browser():
+        skip("history empty row", "no chromium found")
+        return
+    # idsLookSafe lets a null row through, and a number, string or array gets
+    # past it as well. Only a hand-edited or foreign file has one, but the
+    # detail screen threw on it, so the entry could not be opened -- nor
+    # deleted, since Delete is on that screen.
+    bad = _session("s2", "2026-09-12T18:00:00Z", "62.5")
+    bad["exercises"] += [None, 5, "x", []]
+    st = _with_history([bad, _session("s1", "2026-09-05T18:00:00Z", "60")])
+    body = """
+      w.confirm=()=>true;
+      const S=()=>w.eval('state');
+      const stored=()=>JSON.parse(w.localStorage.getItem('tp4_state')).history;
+      const rows=()=>d.querySelectorAll('#hd-exercises .hd-ex-row').length;
+      const list=()=>d.getElementById('hd-exercises');
+      const FILE=JSON.parse(JSON.stringify(S()));
+      w.showScreen('history');
+      ok('both entries are listed', d.querySelectorAll('#history-content .h-card').length, 2);
+      let threw='';
+      try{ w.openHistoryDetail(0); }catch(e){ threw=e.message; }
+      ok('opening it throws nothing', threw, '');
+      ok('the detail screen is shown',
+         d.getElementById('screen-history-detail').classList.contains('active'), true);
+      ok('only the real row is drawn', rows(), 1);
+      ok('it is the real row', list().textContent.indexOf('62.5kg') >= 0, true);
+      ok('"undefined" is drawn nowhere', list().textContent.indexOf('undefined'), -1);
+      ok('its change since last time stays with it', list().innerHTML.indexOf('+2.5 kg') >= 0, true);
+      ok('and its star', list().innerHTML.indexOf('\u2605') >= 0, true);
+      ok('the bests box counts it', d.getElementById('hd-info').textContent.indexOf('\u2605 1') >= 0, true);
+      ok('the stored entry is not rewritten', stored()[0].exercises.length, 5);
+
+      w.openHistoryDetail(1);
+      ok('a normal entry still shows its row', rows(), 1);
+      ok('with its weight', list().textContent.indexOf('60kg') >= 0, true);
+
+      w.openHistoryDetail(0); d.getElementById('hd-delete').click();
+      ok('Delete removes it', S().history.map(e=>e.id).join(','), 's1');
+      ok('and from storage', stored().map(e=>e.id).join(','), 's1');
+
+      // The same entry arriving through an import is accepted as before.
+      let r; threw='';
+      try{ r=w.applyImport(JSON.parse(JSON.stringify(FILE))); w.saveState(); w.openHistoryDetail(0); }
+      catch(e){ threw=e.message; }
+      ok('an import carrying it is accepted', r, true);
+      ok('and its detail opens', threw+' '+rows(), ' 1');
+    """
+    report(drive(st, body), "history empty row")
+
+
 def test_the_weight_steps_on_the_exercise_screen():
     print("\nweight stepper and rest target (browser)")
     if not browser():
