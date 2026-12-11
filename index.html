@@ -3604,7 +3604,15 @@ function openHistoryDetail(i){
   const pct=entry.totalExercises?Math.round((entry.doneExercises||0)/entry.totalExercises*100):0;
   // The time and the plan are in the heading already; these boxes carry what
   // it does not: how long it took and what it beat.
-  const notes=(entry.exercises||[]).map(row=>historyRowNote(i,row));
+  // idsLookSafe lets an empty (null) row through in a stored entry, and a
+  // number, string or array slips past it too, since (5).id is undefined. Only a
+  // hand-edited file or another tool's export carries one, but it is then in
+  // the only copy. Draw the object rows and leave the stored entry as it is:
+  // mapping a null row threw here, so the screen never opened and Delete,
+  // which lives on it, could not reach the entry. notes is built from the
+  // same list so that notes[ri] stays aligned with the row it describes.
+  const exList=(entry.exercises||[]).filter(r=>r&&typeof r==='object'&&!Array.isArray(r));
+  const notes=exList.map(row=>historyRowNote(i,row));
   const bests=notes.filter(n=>n.best).length, mins=entryMinutes(entry);
   document.getElementById('hd-info').innerHTML=`
     <div class="info-box"><div class="ib-label">${t('history.detail.exercises')}</div><div class="ib-val">${escHtml(entry.doneExercises||0)}/${escHtml(entry.totalExercises||0)}</div><div class="ib-sub">${pct}%</div></div>
@@ -3612,7 +3620,6 @@ function openHistoryDetail(i){
     ${mins!=null?`<div class="info-box"><div class="ib-label">${t('history.duration')}</div><div class="ib-val">${fmtMinutes(mins)}</div><div class="ib-sub">&nbsp;</div></div>`:''}
     <div class="info-box"><div class="ib-label">${t('history.bests')}</div><div class="ib-val">${bests?'★ '+bests:'–'}</div><div class="ib-sub">&nbsp;</div></div>`;
   // Exercise list
-  const exList=entry.exercises||[];
   document.getElementById('hd-exercises').innerHTML=exList.map((ex,ri)=>{
     const statusIcon=ex.done?'✅':'⬜';
     const meta=ex.type==='time'?(ex.durationSecs!=null?fmtDur(ex.durationSecs)+' '+t('unit.min'):(ex.durationMin||'?')+' '+t('unit.min')):(ex.setsCompleted||0)+'/'+ex.sets+' '+t('field.sets').toLowerCase()+(ex.reps?' · '+ex.reps+' '+t('reps.abbr'):'')+(ex.kg?' · '+ex.kg+'kg':'');
