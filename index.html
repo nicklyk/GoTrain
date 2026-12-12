@@ -2670,7 +2670,12 @@ function renamePhase(phaseId,name){ const plan=getPlanById(editingPlanId),phase=
 function addPhase(){
   const name=document.getElementById('newPhaseName').value.trim(); if(!name)return;
   const plan=getPlanById(editingPlanId); plan.phases.push({id:uid(),name,colorIdx:plan.phases.length%PHASE_COLORS});
-  saveState();closeModal('modalAddPhase');renderPhaseEditor();
+  saveState();
+  // The field kept its text, so the next "+ Add phase" opened pre-filled and
+  // one more tap made a duplicate -- in this plan or the next, as the modal is
+  // shared. createPlan clears #newPlanName for the same reason.
+  document.getElementById('newPhaseName').value='';
+  closeModal('modalAddPhase');renderPhaseEditor();
   renderPlanMeta(plan);
 }
 function deletePhase(phaseId){
