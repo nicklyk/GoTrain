@@ -2524,6 +2524,52 @@ def test_a_full_storage_at_launch_still_opens_the_app():
         report(drive(DEMO, pre + body), f"full storage at launch ({lang})")
 
 
+def test_adding_a_phase_clears_its_name_field():
+    print("\nthe add-phase field after an add (browser)")
+    if not browser():
+        skip("add-phase field", "no chromium found")
+        return
+    # B-72: addPhase never cleared #newPhaseName, so the next "+ Add phase"
+    # opened with the last name in it and one more tap made a duplicate. The
+    # field is one element for every plan, so the stale name followed the user
+    # into the next plan too. createPlan was fixed for the same habit.
+    two = json.loads(json.dumps(DEMO))
+    two["plans"].append({"id": "p2", "name": "Other",
+                         "phases": [{"id": "q", "name": "Q", "colorIdx": 0}], "exercises": []})
+    body = """
+      const S=()=>w.eval('state');
+      const field=()=>d.getElementById('newPhaseName');
+      const names=id=>S().plans.find(p=>p.id===id).phases.map(ph=>ph.name).join(',');
+      // Open the modal the way a tap does, through the editor's own button.
+      const openAdd=()=>[...d.querySelectorAll('#ptab-phases .btn-outline')].pop().click();
+      w.openPlanDetail('p1'); w.showPlanTab('phases');
+      openAdd();
+      ok('the modal opens', d.getElementById('modalAddPhase').classList.contains('active'), true);
+      field().value='Warm-up'; w.addPhase();
+      ok('the phase is added', names('p1'), 'S,Warm-up');
+      ok('the field is cleared after the add', field().value, '');
+      openAdd();
+      ok('opening Add phase again shows an empty field', field().value, '');
+      w.addPhase();
+      ok('a second Add on the empty field adds nothing', names('p1'), 'S,Warm-up');
+      ok('and the stored state agrees',
+         JSON.parse(w.localStorage.getItem('tp4_state')).plans[0].phases.length, 2);
+      w.closeModal('modalAddPhase');
+
+      // The same field serves every plan.
+      w.openPlanDetail('p2'); w.showPlanTab('phases'); openAdd();
+      ok('another plan does not inherit the name', field().value, '');
+      field().value='Cool-down'; w.addPhase();
+      ok('its phase is added there', names('p2'), 'Q,Cool-down');
+      ok('the first plan is untouched', names('p1'), 'S,Warm-up');
+
+      // A whitespace-only name adds nothing and is left for the user to see.
+      openAdd(); field().value='   '; w.addPhase();
+      ok('a blank name adds no phase', names('p2'), 'Q,Cool-down');
+    """
+    report(drive(two, body), "add-phase field")
+
+
 def main():
     # Every test_* function runs, in the order it is defined. A hand-kept list
     # here made every new test a merge conflict and could silently skip one.
