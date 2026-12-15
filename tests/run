@@ -2366,6 +2366,59 @@ def test_deleting_keeps_the_plan_header_count_right():
     report(drive(two, body), "plan header count")
 
 
+def test_a_plan_exercise_needs_a_name():
+    print("\nplan exercise without a name (browser)")
+    if not browser():
+        skip("plan exercise name", "no chromium found")
+        return
+    # B-73: savePlanEx stored an empty name as the field's label, "Name", so a
+    # tap on Add before typing made an exercise called "Name", and clearing a
+    # name while editing renamed it "Name" -- cutting it off from "last time"
+    # and personal bests, which match by name. It now refuses, as saveGex does.
+    body = """
+      const alerts=[]; w.alert=m=>{ alerts.push(String(m)); };
+      const S=()=>w.eval('state');
+      const stored=()=>JSON.parse(w.localStorage.getItem('tp4_state'));
+      const names=()=>S().plans[0].exercises.map(e=>e.name).join(',');
+      const open=()=>d.getElementById('modalCustomizeEx').classList.contains('active');
+      const WANT=w.eval("t('alert.no-name')");
+      w.openPlanDetail('p1');
+
+      w.openAddCustomEx();
+      d.getElementById('mce-name').value='';
+      w.savePlanEx();
+      ok('an empty new name alerts', alerts.length+' '+alerts[0], '1 '+WANT);
+      ok('an empty new name adds nothing', names(), 'Bench,Row');
+      ok('the editor stays open to fix it', open(), true);
+
+      d.getElementById('mce-name').value='   ';
+      w.savePlanEx();
+      ok('a spaces-only new name alerts', alerts.length, 2);
+      ok('a spaces-only new name adds nothing', names(), 'Bench,Row');
+
+      d.getElementById('mce-name').value='  Squat ';
+      w.savePlanEx();
+      ok('a named add still works, trimmed', names(), 'Bench,Row,Squat');
+      ok('it closes the editor', open(), false);
+      ok('and raises no alert', alerts.length, 2);
+
+      w.openEditPlanEx('x1');
+      d.getElementById('mce-name').value='';
+      w.savePlanEx();
+      ok('clearing a name while editing alerts', alerts.length, 3);
+      ok('it keeps the old name in memory', names(), 'Bench,Row,Squat');
+      ok('and in tp4_state', stored().plans[0].exercises[0].name, 'Bench');
+      ok('the editor stays open', open(), true);
+
+      d.getElementById('mce-name').value='Bench Press';
+      w.savePlanEx();
+      ok('a rename to another name still works', names(), 'Bench Press,Row,Squat');
+      ok('and is saved', stored().plans[0].exercises[0].name, 'Bench Press');
+      ok('no exercise is called Name', /(^|,)Name(,|$)/.test(names()), false);
+    """
+    report(drive(DEMO, body), "plan exercise name")
+
+
 def test_the_export_is_named_for_the_local_day():
     print("\nexport file name uses the local date (browser)")
     if not browser():
