@@ -3083,10 +3083,15 @@ function mcetToggle(type){
 
 function savePlanEx(){
   const isTime=document.getElementById('mce-tt-time').classList.contains('active');
+  // An empty name is refused, as the library's saveGex does. It used to fall
+  // back to the field's own label, "Name", which silently overwrote a cleared
+  // name and cut the exercise off from its history (matched by name).
+  const name=document.getElementById('mce-name').value.trim();
+  if(!name){ alert(t('alert.no-name')); return; }
   const data={
     gexId:pendingGexId||null, icon:selIconPlanEx,
     muscle:document.getElementById('mce-muscle').value||'general',
-    name:document.getElementById('mce-name').value.trim()||t('field.name'),
+    name,
     type:isTime?'time':'reps',
     reps:document.getElementById('mce-reps')?document.getElementById('mce-reps').value.trim():'',
     sets:parseSetCount(document.getElementById('mce-sets')?document.getElementById('mce-sets').value:3),
