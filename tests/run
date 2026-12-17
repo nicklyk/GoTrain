@@ -2237,6 +2237,71 @@ def test_the_home_screen_starts_a_plan_in_one_tap():
     report(drive(st, body), "home screen")
 
 
+def test_an_empty_finish_is_not_a_workout_on_home():
+    print("\nhome ignores a Finish with nothing done (browser)")
+    if not browser():
+        skip("empty finish on home", "no chromium found")
+        return
+    # Finish writes a History entry even when nothing was ticked. The home's
+    # "this week", "last workout" and the card's "last done" must not take it
+    # for training, as the desktop's IS_SESSION does not; History still lists it.
+    st = _with_history([_session("h1", "2026-10-08T17:00:00Z", "60")])
+    body = """
+      w.Date.now=()=>Date.parse('2026-10-28T12:00:00Z');
+      w.confirm=()=>true; w.playBeep=()=>{}; w.vibrate=()=>{};
+      const S=()=>w.eval('state');
+      const stats=()=>[...d.querySelectorAll('.home-stats .hs-val')].map(e=>e.textContent).join(' / ');
+      const card=()=>d.querySelector('.home-plan[data-plan="p1"] .psc-meta').textContent;
+      w.showScreen('workout');
+      ok('before: nothing this week, last 2 weeks ago', stats(), '0 / 2 weeks ago');
+      ok('before: the card says 2 weeks ago', card().indexOf('last done 2 weeks ago') >= 0, true);
+      w.startWithPlan('p1'); w.finishWorkout();
+      const h=S().history[0];
+      ok('Finish still wrote an entry', S().history.length, 2);
+      ok('with nothing done', h.doneExercises+'/'+h.totalSets, '0/0');
+      ok('after: the stats are unchanged', stats(), '0 / 2 weeks ago');
+      ok('after: so is the card', card().indexOf('last done 2 weeks ago') >= 0, true);
+      w.showScreen('history');
+      ok('History lists the empty entry too', d.querySelectorAll('#history-content .h-card').length, 2);
+
+      // The rule, entry by entry: both counts recorded as zero is not a session;
+      // a missing count is not zero.
+      ok('0 and 0 is not a session', w.isSession({doneExercises:0,totalSets:0}), false);
+      ok('"0" and false read as zero, as on the desktop', w.isSession({doneExercises:'0',totalSets:false}), false);
+      ok('sets without a done exercise is', w.isSession({doneExercises:0,totalSets:2}), true);
+      ok('a done exercise without sets is', w.isSession({doneExercises:1,totalSets:0}), true);
+      ok('no counts at all is', w.isSession({ts:'2026-10-27T17:00:00Z'}), true);
+      ok('one count missing is', w.isSession({doneExercises:0}), true);
+      ok('an empty string is not zero', w.isSession({doneExercises:'',totalSets:''}), true);
+    """
+    report(drive(st, body), "empty finish on home")
+
+    # An entry from before the counts were stored still counts.
+    old = _session("h2", "2026-10-27T17:00:00Z", "60")
+    for k in ("totalExercises", "doneExercises", "totalSets"):
+        del old[k]
+    body2 = """
+      w.Date.now=()=>Date.parse('2026-10-28T12:00:00Z');
+      w.showScreen('workout');
+      ok('an entry without counts counts this week',
+         d.querySelector('.home-stats .hs-val').textContent, '1');
+      ok('and on the card', d.querySelector('.home-plan .psc-meta').textContent.indexOf('last done yesterday') >= 0, true);
+    """
+    report(drive(_with_history([old]), body2), "entry without counts on home")
+
+    # A history of only empty entries reads like an empty one.
+    empty = _session("h3", "2026-10-27T17:00:00Z", "60")
+    empty["doneExercises"], empty["totalSets"] = 0, 0
+    empty["exercises"][0].update(setsCompleted=0, done=False)
+    body3 = """
+      w.Date.now=()=>Date.parse('2026-10-28T12:00:00Z');
+      w.showScreen('workout');
+      ok('only empty entries: no stats boxes', d.querySelectorAll('.home-stats').length, 0);
+      ok('and the card says not done yet', d.querySelector('.home-plan .psc-meta').textContent.indexOf('not done yet') >= 0, true);
+    """
+    report(drive(_with_history([empty]), body3), "only empty entries on home")
+
+
 def test_the_quieter_controls():
     print("\nstopwatch, plan cards and settings layout (browser)")
     if not browser():
