@@ -1767,11 +1767,28 @@ function renderWorkoutHome(){
   updateProgress();
 }
 
-// The newest history entry for a plan. Entries from before planId was stored
-// are matched by name.
+// Whether a History entry counts as training for the home screen's "this
+// week", "last workout" and "last done". Finish writes an entry even when
+// nothing was ticked -- a stray tap, or a plan opened and closed -- and taking
+// that as a workout says you trained today when you did not. So an entry whose
+// two counts are both recorded as zero is not a session. A count that is
+// missing is not zero: an entry from before the counts were stored still
+// counts. This is the desktop's IS_SESSION rule (omarchy-gotrain bin/gotrain),
+// including its reading of "0" and false as zero, so the phone and `gotrain
+// status` agree on when you last trained. History still lists every entry.
+function countIsZero(v){
+  return v===0||v===false||(typeof v==='string'&&/^\s*[-+]?0+\s*$/.test(v));
+}
+function isSession(e){
+  return !(e&&countIsZero(e.doneExercises)&&countIsZero(e.totalSets));
+}
+
+// The newest history entry for a plan that counts as a session. Entries from
+// before planId was stored are matched by name.
 function lastWorkoutOf(plan){
   let best=null;
   (state.history||[]).forEach(e=>{
+    if(!isSession(e)) return;
     if(e.planId!==plan.id&&!(e.planId==null&&e.plan===plan.name)) return;
     const d=entryWhen(e); if(d&&(!best||d>entryWhen(best))) best=e;
   });
@@ -1779,7 +1796,7 @@ function lastWorkoutOf(plan){
 }
 
 function homeStatsHTML(){
-  const dated=(state.history||[]).map(entryWhen).filter(Boolean);
+  const dated=(state.history||[]).filter(isSession).map(entryWhen).filter(Boolean);
   if(!dated.length) return '';
   const week=weekStart(Date.now()).getTime();
   const thisWeek=dated.filter(d=>d.getTime()>=week).length;
