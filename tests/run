@@ -252,9 +252,47 @@ def report(results, label):
         check(f"{label}: the driver reported back", False, True)
         return
     for row in results:
+        # The driver's ok() joins status, name, got and want with "|", and
+        # document.title joins rows with "~". A "|" or "~" inside a name or a
+        # value splits the row differently. Such a row used to be dropped
+        # without a word, so a check could never run while the suite still
+        # ended green (History's week headings did, for months). A row that
+        # does not read back as exactly four fields is a failure that shows
+        # what arrived; rename the check or join its values with something
+        # else.
         parts = row.split("|")
-        if len(parts) == 4:
-            check(parts[1], parts[2], parts[3] if parts[0] == "ok" else parts[3])
+        if len(parts) == 4 and parts[0] in ("ok", "FAIL"):
+            check(parts[1], parts[2], parts[3])
+        else:
+            check(f"{label}: the driver sent a row that reads back as four fields",
+                  row, "status|name|got|want, with no | or ~ inside them")
+
+
+def test_a_row_the_driver_garbles_is_a_failure():
+    print("\nthe browser reporter")
+    # Feeds report() rows by hand, so it needs no browser. The counters are
+    # put back afterwards: the deliberate failures here are not real ones.
+    import contextlib
+    import io
+    global passed
+    saved = (passed, list(failures))
+    with contextlib.redirect_stdout(io.StringIO()):
+        report(["ok|a good row|1|1"], "probe")
+        good = (passed - saved[0], len(failures) - len(saved[1]))
+        report(["FAIL|a name with | in it|got|want"], "probe")
+        extra = len(failures) - len(saved[1]) - good[1]
+        report(["FAIL|three parts|x"], "probe")
+        short = len(failures) - len(saved[1]) - good[1] - extra
+        report(["ok|a row cut at a tilde", "x|x"], "probe")
+        tilde = len(failures) - len(saved[1]) - good[1] - extra - short
+        rows_passed = passed - saved[0]
+    passed = saved[0]
+    failures[:] = saved[1]
+    check("a well-formed row passes", good, (1, 0))
+    check("a row with an extra | is a FAIL", extra, 1)
+    check("a row with too few parts is a FAIL", short, 1)
+    check("a row split by a ~ is a FAIL, both halves", tilde, 2)
+    check("only the good row counted as passed", rows_passed, 1)
 
 
 DEMO = {
@@ -2173,8 +2211,8 @@ def test_history_is_grouped_by_week_and_names_what_improved():
     body = """
       w.Date.now=()=>Date.parse('2026-10-28T12:00:00Z');
       w.showScreen('history');
-      const heads=[...d.querySelectorAll('#history-content .h-week')].map(h=>h.textContent).join('|');
-      ok('three week headings with counts', heads, 'This week2 workouts|Last week1 workout|Week of Oct 51 workout');
+      const heads=[...d.querySelectorAll('#history-content .h-week')].map(h=>h.textContent).join(' / ');
+      ok('three week headings with counts', heads, 'This week2 workouts / Last week1 workout / Week of Oct 51 workout');
       ok('every workout is a row', d.querySelectorAll('#history-content .h-card').length, 4);
       ok('the row with a start shows its duration',
          d.querySelectorAll('#history-content .h-card')[3].textContent.indexOf('50 min') >= 0, true);
