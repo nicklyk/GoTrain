@@ -37,10 +37,19 @@ const ASSETS = [
 // resolve as a 200 full of our own HTML instead of rejecting.
 const SHELL_PATHS = new Set(ASSETS.map(a => new URL(a, self.location.href).pathname));
 
-// Install: cache all shell assets
+// Install: cache all shell assets.
+// `cache: 'reload'` looks redundant but is the point: a plain addAll() goes
+// through the browser's HTTP cache, and GitHub Pages lets that keep a page for
+// ten minutes (max-age=600). A release that lands within ten minutes of the
+// last install would then store the *old* index.html under the *new*
+// CACHE_NAME, activate would delete the cache that was right, and the
+// cache-first shell would serve the old build under the new version until the
+// next release. Bumping CACHE_NAME cannot cure that; only skipping the HTTP
+// cache here does.
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then(cache =>
+      cache.addAll(ASSETS.map(a => new Request(a, { cache: 'reload' }))))
   );
   self.skipWaiting();
 });

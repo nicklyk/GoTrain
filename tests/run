@@ -20,10 +20,12 @@ import json
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -132,6 +134,12 @@ def test_service_worker_assets():
     # whole service worker fails to install -- silently, offline stops working.
     check("every precached asset exists", missing, [])
     check("the shell is precached", "index.html" in paths, True)
+    # A plain addAll() reads through the HTTP cache, so a release shipped within
+    # the page's max-age stored the old index.html under the new CACHE_NAME.
+    install = re.search(r"addEventListener\('install'(.*?)\n\}\);", sw, re.S)
+    check("install fetches the shell past the HTTP cache",
+          bool(install and re.search(r"addAll\(ASSETS\.map\(a => new Request\(a, \{ cache: 'reload' \}\)\)\)",
+                                     install.group(1))), True)
 
 
 def test_manifest():
@@ -2522,6 +2530,153 @@ def test_a_full_storage_at_launch_still_opens_the_app():
         old["lang"] = lang
         pre = "const OLD=%s, NAV=%s, WANT=%s;" % (json.dumps(old), json.dumps(nav), json.dumps(want))
         report(drive(DEMO, pre + body), f"full storage at launch ({lang})")
+
+
+RELEASE_SERVER = r"""
+import http.server, re, sys
+from pathlib import Path
+ROOT = Path(sys.argv[1])
+down = False
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=str(ROOT), **k)
+
+    def log_message(self, *a):
+        pass
+
+    def end_headers(self):
+        # What GitHub Pages sends, and what lets the HTTP cache hand an install
+        # the previous release's page.
+        self.send_header("Cache-Control", "max-age=600")
+        super().end_headers()
+
+    def answer(self):
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/__done":
+            (ROOT / "results.txt").write_bytes(body)
+        self.answer()
+
+    def do_GET(self):
+        global down
+        if down:
+            # Drop the connection: to the browser this is being offline.
+            self.close_connection = True
+            self.connection.close()
+            return
+        if self.path.startswith("/__release"):
+            # Ship the next version the way the owner does: APP_VERSION and
+            # CACHE_NAME move together.
+            for name, pat, fmt in (
+                    ("index.html", r"const APP_VERSION='(\d+)'", "const APP_VERSION='{}'"),
+                    ("sw.js", r"const CACHE_NAME = 'gotrain-v(\d+)'", "const CACHE_NAME = 'gotrain-v{}'")):
+                p = ROOT / name
+                p.write_text(re.sub(pat, lambda m: fmt.format(int(m.group(1)) + 1), p.read_text(), count=1))
+            return self.answer()
+        if self.path.startswith("/__down"):
+            down = True
+            return self.answer()
+        # The file can change twice within one second, which If-Modified-Since
+        # cannot tell apart; the 304 would hide the new sw.js from the update.
+        del self.headers["If-Modified-Since"]
+        super().do_GET()
+
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Handler).serve_forever()
+"""
+
+RELEASE_DRIVER = r"""<!doctype html><meta charset="utf-8"><title>release</title><body><script>
+const out=[], V0=%(v0)d;
+function ok(n,got,want){ out.push((String(got)===String(want)?'ok|':'FAIL|')+n+'|'+got+'|'+want); }
+const frame=()=>new Promise(res=>{ const f=document.createElement('iframe');
+  f.onload=()=>res(f); f.src='index.html'; document.body.appendChild(f); });
+const activated=sw=>new Promise(res=>{ if(!sw||sw.state==='activated') return res();
+  sw.addEventListener('statechange',()=>{ if(sw.state==='activated'||sw.state==='redundant') res(); }); });
+async function cachedVersion(name){
+  const r=await (await caches.open(name)).match('./index.html');
+  if(!r) return 'none';
+  const m=(await r.text()).match(/const APP_VERSION='(\d+)'/); return m?m[1]:'?';
+}
+(async()=>{
+  try{
+    await frame();
+    const reg=await navigator.serviceWorker.ready;
+    await activated(reg.active);
+    ok('the first install caches its own page', await cachedVersion('gotrain-v'+V0), V0);
+    // Two releases back to back, both well inside the page's max-age.
+    for(const v of [V0+1, V0+2]){
+      await fetch('/__release',{cache:'no-store'});
+      await reg.update();
+      await activated(reg.installing||reg.waiting||reg.active);
+      ok('release '+v+': only its cache is left', (await caches.keys()).join(','), 'gotrain-v'+v);
+      ok('release '+v+': that cache holds the new page, not the HTTP cache\'s old one',
+         await cachedVersion('gotrain-v'+v), v);
+    }
+    await fetch('/__down',{cache:'no-store'}).catch(()=>{});
+    const f=await frame();
+    let opened='no app'; try{ opened=f.contentWindow.eval('APP_VERSION'); }catch(e){}
+    ok('offline, the app opens from the cache, at the latest release', opened, V0+2);
+  }catch(e){ out.push('FAIL|driver threw|'+e.message+'|-'); }
+  fetch('/__done',{method:'POST',body:out.join('~')});
+})();
+</script>"""
+
+
+def test_a_release_caches_the_new_page_not_the_old_one():
+    print("\nrelease within the HTTP cache's lifetime (browser)")
+    chrome = browser()
+    if not chrome:
+        skip("release caching", "no chromium found")
+        return
+    # Unlike drive(), this needs the worker to install, update and activate,
+    # which --virtual-time-budget races past and --dump-dom does not wait for.
+    # So the page posts its results back to its own server, and the browser is
+    # kept open (by the debugging port, bound to 127.0.0.1) until they arrive.
+    port = 8772
+    with tempfile.TemporaryDirectory() as d:
+        work = Path(d)
+        site = work / "site"
+        sw = SW.read_text()
+        assets = re.findall(r"'\./([^']*)'", re.search(r"const ASSETS = \[(.*?)\];", sw, re.S).group(1))
+        for a in [p for p in assets if p] + ["sw.js"]:
+            (site / a).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / a, site / a)
+        v0 = int(re.search(r"const APP_VERSION='(\d+)'", source()).group(1))
+        (site / "driver.html").write_text(RELEASE_DRIVER % {"v0": v0})
+        srv = subprocess.Popen([sys.executable, "-I", "-c", RELEASE_SERVER, str(site), str(port)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        results = site / "results.txt"
+        try:
+            for _ in range(50):
+                try:
+                    socket.create_connection(("127.0.0.1", port), 0.1).close()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            b = subprocess.Popen([chrome, "--headless", "--disable-gpu", "--no-sandbox",
+                                  "--user-data-dir=" + str(work / "profile"),
+                                  "--remote-debugging-port=0",
+                                  f"http://127.0.0.1:{port}/driver.html"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(600):
+                    if results.exists():
+                        break
+                    time.sleep(0.1)
+            finally:
+                b.terminate()
+                try:
+                    b.wait(10)
+                except subprocess.TimeoutExpired:
+                    b.kill()
+        finally:
+            srv.terminate()
+        text = results.read_text() if results.exists() else ""
+    report(text.split("~") if text else [], "release caching")
 
 
 def main():
