@@ -24,6 +24,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -183,6 +184,34 @@ def test_syntax_and_licence():
     external = sorted({u for u in loaders
                        if u.startswith("http") and "niclick.org" not in u})
     check("nothing off-origin is loaded", external, [])
+
+
+def _escape_problems(text, name):
+    """What compiling `text` with every warning turned into an error reports.
+
+    The browser tests carry JavaScript inside ordinary Python strings, and a
+    regex like /\\d/ written there with one backslash is an escape Python
+    does not know. Today that only prints a SyntaxWarning on every run;
+    Python has announced it will become a SyntaxError, and then this whole
+    file stops at compile time before a single check runs.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        try:
+            compile(text, name, "exec")
+        except SyntaxError as e:
+            return f"line {e.lineno}: {e.msg}"
+    return None
+
+
+def test_the_suite_compiles_without_warnings():
+    print("\nthe suite itself")
+    # Prove the probe sees an invalid escape on this Python, so a clean result
+    # below means something rather than a filter that never fires.
+    planted = "x = '0:[0-5]" + "\\" + "d'\n"
+    check("an invalid escape is caught", _escape_problems(planted, "planted") is not None, True)
+    check("tests/run compiles with warnings as errors",
+          _escape_problems(Path(__file__).read_text(), "tests/run"), None)
 
 
 # ── behaviour, in a real browser ─────────────────────────────────────────
@@ -1862,7 +1891,7 @@ def test_the_rest_remembers_which_set_it_leads_to():
             try{
               const d3=f.contentDocument, w3=f.contentWindow;
               ok('an old rest record is restored', d3.getElementById('timerOverlay').classList.contains('active'), true);
-              ok('it still counts', /^0:[0-5]\d$/.test(d3.getElementById('tovNum').textContent) && d3.getElementById('tovNum').textContent!=='0:00', true);
+              ok('it still counts', /^0:[0-5]\\d$/.test(d3.getElementById('tovNum').textContent) && d3.getElementById('tovNum').textContent!=='0:00', true);
               ok('it shows no line', d3.getElementById('tovNext').textContent, '');
               ok('and the app came up whole', !!d3.getElementById('screen-workout'), true);
             }catch(e){ out.push('FAIL|old record check threw|'+e.message+'|-'); }
